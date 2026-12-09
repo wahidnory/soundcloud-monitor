@@ -20,3 +20,12 @@ bool board_touch(uint16_t* x, uint16_t* y);
 bool board_left_down(void);    // BOOT, GPIO 9
 bool board_right_down(void);   // GPIO 10
 bool board_pwr_clicked(void);  // true once per short press of PWR
+
+// The battery, as the PMU's gauge reads it. `percent` is -1 when no battery
+// is connected or the gauge has no reading.
+struct Battery {
+    int  percent;
+    bool charging;
+    bool usb;       // power comes in over USB
+};
+Battery board_battery(void);

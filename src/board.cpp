@@ -19,6 +19,8 @@
 #define BTN_LEFT    9
 #define BTN_RIGHT   10
 
+#define BATTERY_POLL_MS 2000
+
 static XPowersPMU       pmu;
 static bool             pmu_ok = false;
 static Arduino_DataBus* bus = nullptr;
@@ -53,6 +55,14 @@ static void rails_up(void) {
     delay(100);
     pmu.enableALDO3();
     delay(100);
+
+    // The gauge estimates the percentage from the battery voltage. It can
+    // latch into a wrong reading that outlives a restart (the battery keeps
+    // it powered), so it starts over from the present voltage.
+    pmu.enableBattDetection();
+    pmu.enableBattVoltageMeasure();
+    pmu.enableGauge();
+    pmu.resetGauge();
 
     // PWR short presses arrive as a PMU interrupt flag, polled in
     // board_pwr_clicked().
@@ -122,6 +132,21 @@ bool board_touch(uint16_t* x, uint16_t* y) {
 
 bool board_left_down(void)  { return digitalRead(BTN_LEFT) == LOW; }
 bool board_right_down(void) { return digitalRead(BTN_RIGHT) == LOW; }
+
+Battery board_battery(void) {
+    static Battery  cached = { -1, false, false };
+    static uint32_t polled_at = 0;
+    static bool     polled = false;
+    if (!pmu_ok) return cached;
+    if (polled && millis() - polled_at < BATTERY_POLL_MS) return cached;
+    polled = true;
+    polled_at = millis();
+    const int percent = pmu.isBatteryConnect() ? pmu.getBatteryPercent() : -1;
+    cached.percent = percent > 100 ? 100 : percent;
+    cached.charging = pmu.isCharging();
+    cached.usb = pmu.isVbusIn();
+    return cached;
+}
 
 bool board_pwr_clicked(void) {
     static uint32_t polled_at = 0;

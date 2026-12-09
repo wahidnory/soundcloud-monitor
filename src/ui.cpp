@@ -9,10 +9,14 @@
 #define COL_TEXT   0xFFFFFF
 #define COL_DIM    0x8A8A8A
 #define COL_BUTTON 0x242424
+#define COL_LOW    0xFF4D4D
+#define BATTERY_LOW_PCT 15
 #define MARGIN     24
 #define CONTENT_W  (SCREEN_W - 2 * MARGIN)
 
+static lv_obj_t* status_row;
 static lv_obj_t* link_label;
+static lv_obj_t* battery_label;
 static lv_obj_t* title_label;
 static lv_obj_t* artist_label;
 static lv_obj_t* bar;
@@ -92,7 +96,7 @@ void ui_begin(void) {
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr, on_gesture, LV_EVENT_GESTURE, nullptr);
 
-    // Top row: the way back, and the link to the computer.
+    // Top row: the way back, then the link to the computer and the battery.
     lv_obj_t* exit_btn = lv_button_create(scr);
     lv_obj_set_style_bg_color(exit_btn, lv_color_hex(COL_BUTTON), 0);
     lv_obj_set_style_shadow_width(exit_btn, 0, 0);
@@ -104,8 +108,19 @@ void ui_begin(void) {
     lv_obj_t* exit_text = text(exit_btn, &lv_font_montserrat_20, COL_TEXT);
     lv_label_set_text(exit_text, LV_SYMBOL_LEFT "  Clawdmeter");
 
-    link_label = text(scr, &lv_font_montserrat_20, COL_DIM);
-    lv_obj_align(link_label, LV_ALIGN_TOP_RIGHT, -MARGIN, MARGIN + 10);
+    // The two sit in a row that hugs the right edge, so the link moves over
+    // when the battery shows and back when it does not.
+    status_row = lv_obj_create(scr);
+    lv_obj_remove_style_all(status_row);
+    lv_obj_set_size(status_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(status_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(status_row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(status_row, 14, 0);
+    lv_obj_remove_flag(status_row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(status_row, LV_ALIGN_TOP_RIGHT, -MARGIN, MARGIN + 10);
+    link_label = text(status_row, &lv_font_montserrat_20, COL_DIM);
+    battery_label = text(status_row, &lv_font_montserrat_20, COL_DIM);
+    lv_obj_add_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
 
     // The track. A long title scrolls; a long artist ends in dots.
     title_label = text(scr, &lv_font_montserrat_32, COL_TEXT);
@@ -153,7 +168,7 @@ void ui_begin(void) {
 
 void ui_set_link(bool connected) {
     link_up = connected;
-    lv_label_set_text(link_label, connected ? LV_SYMBOL_BLUETOOTH "  Connected" : LV_SYMBOL_BLUETOOTH "  Waiting");
+    lv_label_set_text(link_label, connected ? LV_SYMBOL_BLUETOOTH " Connected" : LV_SYMBOL_BLUETOOTH " Waiting");
     if (!connected) {
         lv_label_set_text(title_label, "Waiting for the computer");
         lv_label_set_text(artist_label, "Start media_remote.py there");
@@ -191,6 +206,30 @@ void ui_set_progress(int32_t position_s, int32_t duration_s) {
     if (strcmp(lv_label_get_text(elapsed_label), buf) != 0) lv_label_set_text(elapsed_label, buf);
     format_time(buf, sizeof(buf), duration_s);
     if (strcmp(lv_label_get_text(length_label), buf) != 0) lv_label_set_text(length_label, buf);
+}
+
+void ui_set_battery(int percent, bool charging) {
+    static int  shown_percent = -2;
+    static bool shown_charging = false;
+    if (percent == shown_percent && charging == shown_charging) return;
+    shown_percent = percent;
+    shown_charging = charging;
+    if (percent < 0) {
+        lv_obj_add_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    if (percent > 100) percent = 100;
+    const char* cell = percent >= 88 ? LV_SYMBOL_BATTERY_FULL
+                     : percent >= 63 ? LV_SYMBOL_BATTERY_3
+                     : percent >= 38 ? LV_SYMBOL_BATTERY_2
+                     : percent >= 13 ? LV_SYMBOL_BATTERY_1
+                                     : LV_SYMBOL_BATTERY_EMPTY;
+    // While it charges, a bolt takes the place of the cell: the top row has
+    // no room for both next to "Connected" and "100%".
+    const bool low = percent <= BATTERY_LOW_PCT && !charging;
+    lv_obj_set_style_text_color(battery_label, lv_color_hex(low ? COL_LOW : COL_DIM), 0);
+    lv_label_set_text_fmt(battery_label, "%s %d%%", charging ? LV_SYMBOL_CHARGE : cell, percent);
+    lv_obj_remove_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ui_set_hint(const char* text_) {

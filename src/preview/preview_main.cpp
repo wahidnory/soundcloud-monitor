@@ -84,13 +84,15 @@ int main(int argc, char** argv) {
 
     ui_begin();
     run_ms(200);
-    save(dir, "1-waiting");
+    save(dir, "1-waiting");            // no battery connected: nothing in the corner
 
     ui_set_link(true);
+    ui_set_battery(72, false);
     show(track("Midnight Drive", "Nora Vale", PLAY_PLAYING, 63, 241, 55));
     run_ms(200);
     save(dir, "2-playing");
 
+    ui_set_battery(100, true);
     show(track("Sunday Sessions Vol. 12: Deep House and Disco Edits (Live at the Harbour)",
                "A Rather Long Collective Name feat. Several Guests", PLAY_PAUSED, 3725, 7260, 100));
     run_ms(200);
@@ -98,13 +100,20 @@ int main(int argc, char** argv) {
     run_ms(4000);
     save(dir, "4-paused-long-scrolled");
 
+    ui_set_battery(100, false);        // the widest top row
     ui_set_hint("Keep holding: back to Clawdmeter");
     run_ms(200);
     save(dir, "5-hold-hint");
     ui_set_hint("");
 
+    ui_set_battery(9, false);
     show(track("", "", PLAY_NONE, 0, 0, -1));
     run_ms(200);
     save(dir, "6-nothing-playing");
+
+    ui_set_link(false);
+    ui_set_battery(41, true);
+    run_ms(200);
+    save(dir, "7-waiting-charging");
     return 0;
 }

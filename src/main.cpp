@@ -11,7 +11,9 @@
 //   Left button   previous track
 //   Right button  next track; held 2 s: back to Clawdmeter
 //   PWR button    play / pause
-//   Serial        `slot`, `slot switch`
+//   Serial        `slot`, `slot switch`, `battery`
+//
+// The top corner shows the battery of the board, from the PMU's gauge.
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <lvgl.h>
@@ -162,6 +164,23 @@ static void check_buttons(void) {
     right_was = right;
 }
 
+static void battery_print(void) {
+    const Battery b = board_battery();
+    Serial.printf("{\"battery\":%d,\"charging\":%s,\"usb\":%s}\n", b.percent, b.charging ? "true" : "false",
+                  b.usb ? "true" : "false");
+}
+
+// board_battery() reads the PMU at its own pace; this only passes it on.
+static void check_battery(void) {
+    static uint32_t checked_at = 0;
+    static bool     checked = false;
+    if (checked && millis() - checked_at < 500) return;
+    checked = true;
+    checked_at = millis();
+    const Battery b = board_battery();
+    ui_set_battery(b.percent, b.charging);
+}
+
 static void check_serial(void) {
     static char buf[32];
     static size_t pos = 0;
@@ -171,6 +190,7 @@ static void check_serial(void) {
             buf[pos] = '\0';
             pos = 0;
             if (strcmp(buf, "slot") == 0) slot_print();
+            else if (strcmp(buf, "battery") == 0) battery_print();
             else if (strcmp(buf, "slot switch") == 0 && !slot_switch()) Serial.println("{\"slot_switch\":false}");
         } else if (pos < sizeof(buf) - 1) {
             buf[pos++] = c;
@@ -206,6 +226,7 @@ void loop() {
     if (ui_ready) {
         lv_timer_handler();
         check_dim();
+        check_battery();
     }
     check_link();
     check_buttons();
