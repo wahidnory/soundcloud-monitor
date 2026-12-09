@@ -1,0 +1,218 @@
+# SoundCloud monitor
+
+A media remote for the Waveshare ESP32-C6-Touch-AMOLED-2.16. It shows the track
+that plays on your computer and controls it: play and pause, next, previous
+and volume. It works with every player that your Linux desktop knows, for
+example SoundCloud in a browser tab.
+
+The app goes in the second app slot of the board, next to
+[Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter). The board shows
+its name as "Media Remote".
+
+## Template
+
+This project uses [Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter)
+by Hermann Björgvin as its template. Clawdmeter is a usage monitor for Claude
+Code on the same board. The board setup in `src/board.cpp` (the pins and the
+start sequence) and the flash layout in `platformio.ini` come from Clawdmeter.
+The board must have Clawdmeter in its first app slot, because this app uses
+the bootloader and the partition table of Clawdmeter.
+
+## What you need
+
+- The board, with a Clawdmeter firmware that has the `slot` serial command.
+- [PlatformIO](https://platformio.org/install/cli), to build the board app.
+- A Linux computer with Bluetooth and Python 3, for the helper.
+- PipeWire with `wpctl`, for the volume buttons.
+
+To make sure that the firmware has the `slot` command, send `slot` to the
+board over serial (115200 baud). The reply looks like this:
+
+```json
+{"slot":"app0","other":"app1","other_offset":"0x650000","other_size":6553600,"other_app":true}
+```
+
+`other_app` is `true` when the other slot holds an app. `"other":null` means
+that the board has one slot and cannot hold this app.
+
+## Parts
+
+| Part | Location | Function |
+| --- | --- | --- |
+| Board app | `src/` | Shows the track and sends your commands. |
+| Helper | `helper/media_remote.py` | Runs on the computer. Reads the track and does the commands. |
+
+SoundCloud gives no interface to control playback from another device. Thus
+the helper uses MPRIS (the Linux desktop interface for media players), and
+the board talks only to the helper, over Bluetooth LE. The helper needs
+Linux. The board needs no Wi-Fi and no pairing.
+
+## How the two apps share the board
+
+The flash of the board is divided into partitions (fixed regions). Two of them
+are app slots, `app0` and `app1`. Each slot is 6.4 MB on this board.
+Clawdmeter is in `app0` and does not use `app1`. The media remote goes in
+`app1`, which starts at offset `0x650000`.
+
+A small record in flash, `otadata`, tells the bootloader which slot to start.
+A switch writes the other slot to that record and restarts the board. Before
+the write, the firmware reads the full app image in the other slot. If the
+image is missing or damaged, the firmware refuses the switch and changes
+nothing.
+
+The media remote uses the bootloader and the partition table that the
+Clawdmeter flash wrote. It does not change the pairing or the device
+configuration that Clawdmeter keeps in flash.
+
+## Install the board app
+
+Run the commands from this folder.
+
+1. If the board does not have Clawdmeter, flash Clawdmeter first.
+2. Connect the board over USB.
+3. Write the app to `app1`:
+
+   ```bash
+   pio run -t upload
+   ```
+
+4. In Clawdmeter, swipe left or right across the screen.
+
+The upload writes the app image to `0x650000` and nothing else. Do not write
+this app with another upload command. A normal upload also writes the
+bootloader, the partition table and `app0`, and it replaces Clawdmeter.
+
+## Go to the media remote
+
+| Method | Steps |
+| --- | --- |
+| Touch | In Clawdmeter, swipe left or right across the screen. The swipe must be quick and must cover a third of the screen width. |
+| Buttons | Hold the PWR button (the middle button) for 2 seconds. While you hold PWR, press the right button. |
+| Serial | Send `slot switch`. `{"slot_switch":false}` means that the firmware refused the switch. |
+
+The board restarts into the media remote. If `app1` holds no valid app, the
+board stays in Clawdmeter.
+
+## Start the helper
+
+```bash
+cd helper
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python media_remote.py
+```
+
+The helper finds the board by its Bluetooth service and connects. When the
+link drops, the helper searches again. Then play a track in the browser.
+
+| Option | Function |
+| --- | --- |
+| `--player NAME` | Use only players whose name contains `NAME`, for example `firefox` or `chromium`. |
+| `--verbose` | Show more messages. |
+| `--install` | Start the helper at every login. |
+| `--uninstall` | Remove the helper from the login. |
+
+## Start the helper at every login
+
+The board connects only while the helper runs. After a restart of the
+computer, the helper does not run until you start it. To let the computer
+start it, install the helper as a systemd user service (a program that
+systemd starts at login):
+
+```bash
+.venv/bin/python media_remote.py --install
+```
+
+The command writes `~/.config/systemd/user/media-remote.service`, enables it
+and starts it. The service uses the `--player` and `--verbose` options that
+you give with `--install`. If the helper stops, systemd starts it again after
+5 seconds. If you move this folder, run the command again.
+
+| Task | Command |
+| --- | --- |
+| Read the messages | `journalctl --user -u media-remote.service` |
+| Stop the helper until the next login | `systemctl --user stop media-remote.service` |
+| Remove the service | `.venv/bin/python media_remote.py --uninstall` |
+
+If Bluetooth is off, the helper waits and tries again every 5 seconds. If an
+earlier run of the helper ended without a disconnect, the helper ends that
+connection first. The board does not advertise while it is connected, thus a
+search does not find it.
+
+If more than one player is active, the helper prefers a player that plays, then
+a SoundCloud tab, then the player that it showed last.
+
+## Controls
+
+| Control | Function |
+| --- | --- |
+| Buttons on the screen | Volume down, previous, play or pause, next, volume up. |
+| **Clawdmeter** on the screen | Go back to Clawdmeter. |
+| Swipe left or right | Go back to Clawdmeter. |
+| Left button | Previous track. |
+| Right button | Next track. Hold for 2 seconds to go back to Clawdmeter. |
+| PWR button | Play or pause. |
+| Serial `slot switch` | Go back to Clawdmeter. |
+
+The screen becomes dim after 30 seconds without a touch, a button press or a
+new track.
+
+## Look at the screen without a board
+
+The `preview` env builds the screen for the computer and writes some states
+of it as 480×480 image files (PPM format):
+
+```bash
+pio run -e preview
+.pio/build/preview/program /tmp
+```
+
+## Updates and recovery
+
+A Clawdmeter update writes the bootloader, the partition table, `otadata` and
+`app0`. It does not write `app1`, so the media remote stays in place. The
+update also sets `otadata` back to `app0`, so the board starts Clawdmeter
+after an update.
+
+If the media remote has a fault and you cannot go back, flash Clawdmeter again
+over USB. If the board does not show a serial port, hold BOOT and then connect
+USB. This starts the download mode of the chip, which no app can block.
+
+If you erase the full flash, you remove both apps, the pairing and the device
+configuration of Clawdmeter.
+
+## Limits
+
+- The font of the board has ASCII characters only. The helper removes accents
+  and shows other characters as `?`.
+- The volume buttons change the system volume with `wpctl` (PipeWire).
+- Next and previous need a player that supports them. SoundCloud does.
+- Some players do not report a position. The app then hides the progress bar.
+- The project has one env, for the C6 board. The S3 board needs other pins in
+  `src/board.cpp` and the offset `0x340000`.
+
+## Protocol
+
+The helper writes one JSON object for each update. The board sends one byte
+for each command. `src/link.h` has the service UUIDs.
+
+| Key | Meaning |
+| --- | --- |
+| `t` | Title |
+| `a` | Artist |
+| `s` | State: 0 nothing, 1 playing, 2 paused |
+| `p` | Position in seconds |
+| `d` | Duration in seconds (0 = unknown) |
+| `v` | System volume in percent (-1 = unknown) |
+
+| Byte | Command |
+| --- | --- |
+| `P` | Play or pause |
+| `N` | Next |
+| `B` | Previous |
+| `+` | Volume up |
+| `-` | Volume down |
+
+The app uses a Bluetooth address of its own, a static random address made
+from the address of the chip. Thus the computer sees the media remote and
+Clawdmeter as two devices, and the Clawdmeter pairing stays as it is.

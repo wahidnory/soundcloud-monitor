@@ -1,0 +1,8 @@
+# PlatformIO build output
+.pio/
+.vscode/
+
+# The helper's Python environment
+helper/.venv/
+__pycache__/
+*.pyc
