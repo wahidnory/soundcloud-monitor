@@ -37,7 +37,7 @@ board over serial (115200 baud). The reply looks like this:
 {"slot":"app0","other":"app1","other_offset":"0x650000","other_size":6553600,"other_app":true}
 ```
 
-`other_app` is `true` when the other slot holds an app. `"other":null` means
+When the other slot holds an app, `other_app` is `true`. `"other":null` means
 that the board has one slot and cannot hold this app.
 
 ## Parts
@@ -182,8 +182,27 @@ a SoundCloud tab, then the player that it showed last.
 | PWR button | Play or pause. |
 | Serial `slot switch` | Go back to Clawdmeter. |
 
-The screen becomes dim after 30 seconds without a touch, a button press or a
-new track.
+## Idle screen
+
+After 30 seconds without a touch, a button press or a new track, the screen
+becomes dim and shows the idle screen. The idle screen has no buttons:
+
+![The idle screen while a track plays](docs/idle.png)
+
+The image comes from the preview build of the screen.
+
+| Part | Function |
+| --- | --- |
+| Waveform | A row of orange bars. The bars move while a track plays. When no track plays, the bars become dots. |
+| Title and artist | The track. |
+| Progress bar | The position in the track, with the elapsed time and the length. |
+
+The idle screen moves slowly up and down. Thus no pixel of the AMOLED display
+stays on for hours.
+
+A touch, a button press or a new track brings back the controls. The touch
+that ends the idle screen does not send a command. A swipe left or right goes
+back to Clawdmeter from the idle screen too.
 
 ## Battery
 
@@ -204,8 +223,8 @@ serial command `battery` (115200 baud) gives the same data:
 {"battery":93,"charging":true,"usb":true}
 ```
 
-`battery` is -1 when no battery is connected. `usb` is `true` when power comes
-in over USB.
+When no battery is connected, `battery` is -1. When power comes in over USB,
+`usb` is `true`.
 
 ## Make a release
 
@@ -219,8 +238,8 @@ release with the image.
 3. Make the tag and push it:
 
    ```bash
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.3.0
+   git push origin v0.3.0
    ```
 
 ## Look at the screen without a board

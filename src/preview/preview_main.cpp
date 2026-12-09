@@ -115,5 +115,23 @@ int main(int argc, char** argv) {
     ui_set_battery(41, true);
     run_ms(200);
     save(dir, "7-waiting-charging");
+
+    // The idle screen: the bars move while a track plays and rest as dots
+    // when none does. Two frames of each show the motion and the slow drift.
+    ui_set_link(true);
+    show(track("Midnight Drive", "Nora Vale", PLAY_PLAYING, 63, 241, 55));
+    ui_set_idle(true);
+    run_ms(1000);
+    save(dir, "8-idle-playing");
+    run_ms(400);
+    save(dir, "9-idle-playing-later");
+    show(track("Midnight Drive", "Nora Vale", PLAY_PAUSED, 64, 241, 55));
+    run_ms(1000);
+    save(dir, "10-idle-paused");
+    run_ms(45000);
+    save(dir, "11-idle-paused-drifted");
+    ui_set_idle(false);
+    run_ms(200);
+    save(dir, "12-awake-again");
     return 0;
 }

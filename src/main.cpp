@@ -13,7 +13,9 @@
 //   PWR button    play / pause
 //   Serial        `slot`, `slot switch`, `battery`
 //
-// The top corner shows the battery of the board, from the PMU's gauge.
+// The top corner shows the battery of the board, from the PMU's gauge. After
+// 30 s without a touch, a press or a new track the screen dims and shows the
+// idle screen: a waveform, the track and its progress.
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <lvgl.h>
@@ -198,13 +200,17 @@ static void check_serial(void) {
     }
 }
 
-// An AMOLED left bright on one still picture wears unevenly: dim when idle.
-static void check_dim(void) {
+// An AMOLED left bright on one still picture wears unevenly: when idle, dim
+// and show the idle screen, which moves. The touch that ends the idle time
+// lands on the idle screen, where no button is, so it sends no command.
+static void check_idle(void) {
     static uint8_t shown = 0;
-    const uint8_t want = lv_display_get_inactive_time(nullptr) >= DIM_AFTER_MS ? DIM : BRIGHT;
+    const bool idle = lv_display_get_inactive_time(nullptr) >= DIM_AFTER_MS;
+    const uint8_t want = idle ? DIM : BRIGHT;
     if (want != shown) {
         shown = want;
         board_set_brightness(want);
+        ui_set_idle(idle);
     }
 }
 
@@ -225,7 +231,7 @@ void setup() {
 void loop() {
     if (ui_ready) {
         lv_timer_handler();
-        check_dim();
+        check_idle();
         check_battery();
     }
     check_link();

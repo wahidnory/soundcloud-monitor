@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.0
+
+- After 30 seconds without a touch, a button press or a new track, the board
+  shows an idle screen: a waveform, the title, the artist and the progress
+  bar. The controls come back at a touch, a button press or a new track.
+- The bars of the waveform move while a track plays. When no track plays,
+  the bars become dots.
+- The idle screen moves slowly up and down, so that no pixel of the AMOLED
+  display stays on for hours.
+- The touch that ends the idle screen does not send a command.
+
 ## v0.1.0
 
 The first release.
