@@ -1,0 +1,86 @@
+# Builds the board app on every push. A tag `v*` also publishes a release
+# with the app image, for people who do not want to build it.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the release, on a tag
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - uses: actions/cache@v5
+        with:
+          path: ~/.platformio
+          key: platformio-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Build the board app
+        run: pio run -e media_remote_c6
+
+      - name: Build the screen preview
+        run: pio run -e preview
+
+      - name: Check the helper
+        run: python -m py_compile helper/media_remote.py
+
+      - name: Collect the app image
+        id: image
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
+          name="soundcloud-monitor-$version-esp32c6-app1.bin"
+          mkdir dist
+          cp .pio/build/media_remote_c6/firmware.bin "dist/$name"
+          (cd dist && sha256sum "$name" > SHA256SUMS)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: app-image
+          path: dist/
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          # The notes: this version's section of CHANGELOG.md, then how to
+          # install the image.
+          awk -v tag="$GITHUB_REF_NAME" '
+            /^## / { on = ($2 == tag) ; next }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no section for $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          {
+            echo
+            echo "## Install"
+            echo
+            echo "The board must have Clawdmeter in its first app slot. Connect the board over USB, then write the image to the second app slot:"
+            echo
+            echo '```bash'
+            echo "python3 -m esptool --chip esp32c6 write-flash 0x650000 $IMAGE"
+            echo '```'
+            echo
+            echo "Do not write the image to another offset. The README has the full instructions and the helper for the computer."
+          } >> notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

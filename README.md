@@ -9,6 +9,11 @@ The app goes in the second app slot of the board, next to
 [Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter). The board shows
 its name as "Media Remote".
 
+![The screen while a track plays](docs/preview.png)
+
+The image comes from the preview build of the screen, not from a photo of the
+board.
+
 ## Template
 
 This project uses [Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter)
@@ -64,7 +69,30 @@ The media remote uses the bootloader and the partition table that the
 Clawdmeter flash wrote. It does not change the pairing or the device
 configuration that Clawdmeter keeps in flash.
 
-## Install the board app
+## Install the board app from a release
+
+If you do not want to build the app, use the image from the
+[releases page](https://github.com/wahidnory/soundcloud-monitor/releases).
+
+1. If the board does not have Clawdmeter, flash Clawdmeter first.
+2. Download `soundcloud-monitor-<version>-esp32c6-app1.bin`.
+3. Install esptool 5 or later (the flash tool of the chip maker):
+
+   ```bash
+   python3 -m pip install esptool
+   ```
+
+4. Connect the board over USB.
+5. Write the image to `app1`:
+
+   ```bash
+   python3 -m esptool --chip esp32c6 write-flash 0x650000 soundcloud-monitor-<version>-esp32c6-app1.bin
+   ```
+
+Do not use another offset. The offset `0x650000` is the start of `app1`.
+`SHA256SUMS` in the release has the checksum of the image.
+
+## Build and install the board app
 
 Run the commands from this folder.
 
@@ -156,6 +184,44 @@ a SoundCloud tab, then the player that it showed last.
 
 The screen becomes dim after 30 seconds without a touch, a button press or a
 new track.
+
+## Battery
+
+The top right corner of the screen shows the battery of the board, next to
+the Bluetooth state.
+
+| Screen | Meaning |
+| --- | --- |
+| Battery symbol and a percentage | The battery level. The symbol has five fill levels. |
+| Bolt and a percentage | The battery charges. |
+| Red symbol and percentage | The level is 15 % or less and the battery does not charge. |
+| Nothing | No battery is connected. |
+
+The board reads the level every 2 seconds from its power chip (AXP2101). The
+serial command `battery` (115200 baud) gives the same data:
+
+```json
+{"battery":93,"charging":true,"usb":true}
+```
+
+`battery` is -1 when no battery is connected. `usb` is `true` when power comes
+in over USB.
+
+## Make a release
+
+A tag that starts with `v` starts the workflow in
+`.github/workflows/build.yml`. The workflow builds the app and publishes a
+release with the image.
+
+1. Add a section `## <tag>` for the new version to `CHANGELOG.md`. The
+   workflow uses that section as the release text.
+2. Commit and push.
+3. Make the tag and push it:
+
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
 
 ## Look at the screen without a board
 
