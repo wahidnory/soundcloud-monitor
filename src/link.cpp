@@ -113,6 +113,11 @@ bool link_take(NowPlaying* out) {
     out->position_s = doc["p"] | 0;
     out->duration_s = doc["d"] | 0;
     out->volume = doc["v"] | -1;
+    const char* src = doc["src"] | "";
+    out->source = strcmp(src, "sc") == 0   ? SRC_SOUNDCLOUD
+                  : strcmp(src, "yt") == 0 ? SRC_YOUTUBE
+                  : strcmp(src, "sp") == 0 ? SRC_SPOTIFY
+                                           : SRC_OTHER;
     return true;
 }
 

@@ -55,8 +55,10 @@ static void save(const char* dir, const char* name) {
     printf("%s\n", path);
 }
 
-static NowPlaying track(const char* title, const char* artist, PlayState state, int32_t pos, int32_t dur, int vol) {
+static NowPlaying track(const char* title, const char* artist, PlayState state, int32_t pos, int32_t dur, int vol,
+                        Source source = SRC_OTHER) {
     NowPlaying np = {};
+    np.source = source;
     snprintf(np.title, sizeof(np.title), "%s", title);
     snprintf(np.artist, sizeof(np.artist), "%s", artist);
     np.state = state;
@@ -133,5 +135,54 @@ int main(int argc, char** argv) {
     ui_set_idle(false);
     run_ms(200);
     save(dir, "12-awake-again");
+
+    // The look of each service, awake and idle.
+    ui_set_battery(72, false);
+    show(track("Midnight Drive", "Nora Vale", PLAY_PLAYING, 63, 241, 55, SRC_SOUNDCLOUD));
+    run_ms(200);
+    save(dir, "13-soundcloud");
+    ui_set_idle(true);
+    run_ms(1000);
+    save(dir, "14-soundcloud-idle");
+    ui_set_idle(false);
+
+    show(track("How a Tape Machine Glues a Mix Together, Explained in Ten Minutes", "Studio Notes", PLAY_PLAYING, 187,
+               612, 55, SRC_YOUTUBE));
+    run_ms(200);
+    save(dir, "15-youtube");
+    show(track("Short clip", "Studio Notes", PLAY_PAUSED, 0, 42, 55, SRC_YOUTUBE));   // the knob at the bar's start
+    run_ms(200);
+    save(dir, "16-youtube-start");
+    show(track("Short clip", "Studio Notes", PLAY_PAUSED, 42, 42, 55, SRC_YOUTUBE));
+    run_ms(200);
+    save(dir, "16-youtube-end");
+    show(track("How a Tape Machine Glues a Mix Together, Explained in Ten Minutes", "Studio Notes", PLAY_PLAYING, 187,
+               612, 55, SRC_YOUTUBE));
+    ui_set_idle(true);
+    run_ms(1000);
+    save(dir, "17-youtube-idle");
+    show(track("How a Tape Machine Glues a Mix Together, Explained in Ten Minutes", "Studio Notes", PLAY_PAUSED, 188,
+               612, 55, SRC_YOUTUBE));
+    run_ms(20000);
+    save(dir, "18-youtube-idle-paused-swayed");
+    ui_set_idle(false);
+
+    show(track("Harbour Lights", "Nora Vale", PLAY_PLAYING, 63, 241, 55, SRC_SPOTIFY));
+    ui_set_hint("Keep holding: back to Clawdmeter");
+    run_ms(200);
+    save(dir, "19-spotify");
+    ui_set_hint("");
+    ui_set_idle(true);
+    run_ms(1000);
+    save(dir, "20-spotify-idle");
+    show(track("Harbour Lights", "Nora Vale", PLAY_PAUSED, 64, 241, 55, SRC_SPOTIFY));
+    run_ms(1000);
+    save(dir, "21-spotify-idle-paused");
+    ui_set_idle(false);
+
+    // A source change alone, then back to a player that is not known.
+    show(track("Harbour Lights", "Nora Vale", PLAY_PAUSED, 64, 241, 55, SRC_OTHER));
+    run_ms(200);
+    save(dir, "22-other-again");
     return 0;
 }

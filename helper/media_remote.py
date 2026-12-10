@@ -10,6 +10,11 @@ board sends back: play/pause, next, previous and volume.
     .venv/bin/python media_remote.py
     .venv/bin/python media_remote.py --install    # start at every login
 
+The board's screen has a look for SoundCloud, YouTube and Spotify. The helper
+knows the service from the player's name or from the address of what plays. A
+Chromium browser (Chrome, Brave, Edge) reports no address: there the browser
+extension in ../extension tells the helper which site makes sound.
+
 Linux only. Volume uses `wpctl` (PipeWire) when it is installed. The protocol
 is described in ../src/link.h, the whole project in ../README.md.
 """
@@ -29,6 +34,7 @@ import time
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from bleak import BleakClient, BleakScanner
 from dbus_fast import BusType, Message, MessageType
@@ -50,8 +56,23 @@ TITLE_MAX = 90        # the board's buffers (link.h) are 96 and 64 bytes
 ARTIST_MAX = 60
 VOLUME_STEP = 5       # percent per '+' or '-'
 SCAN_RETRY_S = 5      # wait this long when Bluetooth is off or not ready
+SETTLE_S = 1.5        # a browser's new track waits this long for the extension's report
+REPORT_LEAD_S = 2.0   # a report this long before the track showed up is about that track
 
 UNIT_NAME = "media-remote.service"
+
+# The services the board has a look for (Source in ../src/link.h), each with
+# the domains it plays from.
+SOURCES = {
+    "sc": ("soundcloud.com",),
+    "yt": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
+    "sp": ("spotify.com",),
+}
+# A Chromium browser names its player "<browser>.instance<process id>".
+CHROMIUM_PLAYER = re.compile(r"\.instance\d+$")
+# ../extension/background.js posts the site that makes sound to this port.
+EXTENSION_PORT = 47616
+HOST_NAME = re.compile(r"[a-z0-9.-]{1,253}")
 
 log = logging.getLogger("media-remote")
 
@@ -135,21 +156,103 @@ class Mpris:
             log.warning("%s failed: %s", member, err)
 
 
-def pick(players: list[Player], last: str | None, only: str | None) -> Player | None:
+def pick(players: list[Player], last: str | None, only: str | None,
+         started: dict[str, float]) -> Player | None:
     """The player to show: one that plays, else one that is paused. Among
-    several, a SoundCloud tab first, then the one shown last."""
+    several that play, the one that started last (`started` has the time for
+    each bus name). Then the one shown last."""
     if only:
         players = [p for p in players if only.lower() in p.bus_name.lower()]
-    pool = [p for p in players if p.status == "Playing"] or [p for p in players if p.status == "Paused"]
+    playing = [p for p in players if p.status == "Playing"]
+    pool = playing or [p for p in players if p.status == "Paused"]
     if not pool:
         return None
-    for p in pool:
-        if "soundcloud.com" in p.url:
-            return p
+    if playing:
+        newest = max(started.get(p.bus_name, 0.0) for p in pool)
+        pool = [p for p in pool if started.get(p.bus_name, 0.0) == newest]
     for p in pool:
         if p.bus_name == last:
             return p
     return pool[0]
+
+
+def source_of_host(host: str) -> str:
+    """The service at a host name: a key of SOURCES, or "" for any other."""
+    host = host.lower().rstrip(".")
+    for source, domains in SOURCES.items():
+        if any(host == d or host.endswith("." + d) for d in domains):
+            return source
+    return ""
+
+
+def source_of(player: Player, browser_host: str) -> str:
+    """The service a player's track plays on, or "" when it is another one or
+    not known. `browser_host` is the site that the browser extension reported
+    last; it counts only for a Chromium browser, which gives no address."""
+    name = player.bus_name[len(MPRIS_PREFIX):].lower()
+    if name.startswith("spotify"):
+        return "sp"
+    try:
+        host = urlsplit(player.url).hostname
+    except ValueError:
+        host = None
+    if host:
+        return source_of_host(host)
+    if CHROMIUM_PLAYER.search(name):
+        return source_of_host(browser_host)
+    return ""
+
+
+class BrowserReports:
+    """The site that makes sound in the browser, as ../extension reports it.
+
+    The extension posts {"host": "www.youtube.com"} to this computer's own
+    address each time a tab starts to make sound. The last report stays: a
+    paused tab makes no sound and is still on that site."""
+
+    def __init__(self) -> None:
+        self.host = ""
+        self.at = 0.0   # time.monotonic() of the last report, 0 = none yet
+        self.server: asyncio.Server | None = None
+
+    async def start(self) -> None:
+        try:
+            self.server = await asyncio.start_server(self.serve, "127.0.0.1", EXTENSION_PORT)
+        except OSError as err:
+            log.warning("cannot listen for the browser extension on port %d: %s", EXTENSION_PORT, err)
+
+    async def read(self, reader: asyncio.StreamReader) -> str | None:
+        """The host name in one HTTP request, or None when the request is not
+        a report from an extension."""
+        head = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=2)).decode("latin-1")
+        request, *lines = head.split("\r\n")
+        headers = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines)}
+        length = int(headers.get("content-length", "0"))
+        # A web page cannot set Origin, so no page can pose as the extension.
+        if (not request.startswith("POST /playing ") or not 0 < length <= 512
+                or not headers.get("origin", "").startswith("chrome-extension://")):
+            return None
+        body = json.loads(await asyncio.wait_for(reader.readexactly(length), timeout=2))
+        host = body.get("host") if isinstance(body, dict) else None
+        return host.lower() if isinstance(host, str) and HOST_NAME.fullmatch(host.lower()) else None
+
+    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            host = await self.read(reader)
+            if not host:
+                log.debug("refused a request on port %d", EXTENSION_PORT)
+            elif host != self.host:
+                log.info("browser: sound from %s", host)
+            if host:
+                self.host, self.at = host, time.monotonic()
+            status = b"204 No Content" if host else b"400 Bad Request"
+            writer.write(b"HTTP/1.1 " + status + b"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            await writer.drain()
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError,
+                ValueError, OSError) as err:
+            log.debug("dropped a request on port %d: %r", EXTENSION_PORT, err)
+        finally:
+            writer.close()
 
 
 def get_volume() -> int:
@@ -176,10 +279,14 @@ def change_volume(step: int) -> None:
 class Session:
     """One connection to the board."""
 
-    def __init__(self, client: BleakClient, mpris: Mpris, only: str | None) -> None:
+    def __init__(self, client: BleakClient, mpris: Mpris, reports: BrowserReports, only: str | None) -> None:
         self.client = client
         self.mpris = mpris
+        self.reports = reports
         self.only = only
+        self.started: dict[str, float] = {}   # when each playing player was first seen to play
+        self.track: tuple[str, str] | None = None   # the player and title seen last
+        self.track_at = 0.0
         self.current: Player | None = None
         self.last_name: str | None = None
         self.commands: asyncio.Queue[str] = asyncio.Queue()
@@ -206,12 +313,31 @@ class Session:
         elif command == "B":
             await self.mpris.command(self.current, "Previous")
 
-    async def state(self) -> dict:
-        self.current = pick(await self.mpris.players(), self.last_name, self.only)
+    def settling(self, player: Player, now: float) -> bool:
+        """True while a browser's new track waits for the extension to say
+        which site it plays on. The browser shows the track a moment before
+        the report comes, or a moment after, and the board would show it in
+        the look of the site before. Only with an extension that reports at
+        all."""
+        track = (player.bus_name, player.title)
+        if track != self.track:
+            self.track, self.track_at = track, now
+        return (bool(CHROMIUM_PLAYER.search(player.bus_name)) and not player.url
+                and 0.0 < self.reports.at < self.track_at - REPORT_LEAD_S
+                and now - self.track_at < SETTLE_S)
+
+    async def state(self) -> dict | None:
+        """What the board gets, or None while a new track settles."""
+        players = await self.mpris.players()
+        now = time.monotonic()
+        self.started = {p.bus_name: self.started.get(p.bus_name, now) for p in players if p.status == "Playing"}
+        self.current = pick(players, self.last_name, self.only, self.started)
         volume = await asyncio.to_thread(get_volume)
         p = self.current
         if p is None:
-            return {"t": "", "a": "", "s": 0, "p": 0, "d": 0, "v": volume}
+            return {"t": "", "a": "", "s": 0, "p": 0, "d": 0, "v": volume, "src": ""}
+        if self.settling(p, now):
+            return None
         self.last_name = p.bus_name
         playing = p.status == "Playing"
         # Some players never report a position. A bar stuck at 0:00 is worse
@@ -219,13 +345,14 @@ class Session:
         self.zero_polls = self.zero_polls + 1 if playing and p.position_s == 0 else 0
         duration = 0 if self.zero_polls > 5 else p.duration_s
         return {"t": ascii_text(p.title, TITLE_MAX), "a": ascii_text(p.artist, ARTIST_MAX),
-                "s": 1 if playing else 2, "p": p.position_s, "d": duration, "v": volume}
+                "s": 1 if playing else 2, "p": p.position_s, "d": duration, "v": volume,
+                "src": source_of(p, self.reports.host)}
 
     def worth_sending(self, state: dict) -> bool:
         if self.sent is None:
             return True
         now = time.monotonic()
-        if any(state[k] != self.sent[k] for k in ("t", "a", "s", "d", "v")):
+        if any(state[k] != self.sent[k] for k in ("t", "a", "s", "d", "v", "src")):
             return True
         # The board advances the position itself while a track plays.
         expected = self.sent["p"] + (int(now - self.sent_at) if self.sent["s"] == 1 else 0)
@@ -237,10 +364,10 @@ class Session:
         await self.client.start_notify(TX_UUID, self.on_notify)
         while self.client.is_connected:
             state = await self.state()
-            if self.worth_sending(state):
+            if state is not None and self.worth_sending(state):
                 data = json.dumps(state, separators=(",", ":")).encode()
                 await self.client.write_gatt_char(RX_UUID, data, response=True)
-                if self.sent is None or any(state[k] != self.sent[k] for k in ("t", "a", "s")):
+                if self.sent is None or any(state[k] != self.sent[k] for k in ("t", "a", "s", "src")):
                     log.info("now: %s", state)
                 self.sent, self.sent_at = state, time.monotonic()
             try:
@@ -354,6 +481,8 @@ async def main(args: argparse.Namespace) -> None:
 
     mpris = Mpris()
     await mpris.connect()
+    reports = BrowserReports()
+    await reports.start()
 
     def is_board(device, adv) -> bool:
         return SERVICE_UUID in [u.lower() for u in adv.service_uuids] or adv.local_name == NAME
@@ -379,7 +508,7 @@ async def main(args: argparse.Namespace) -> None:
         try:
             async with BleakClient(device) as client:
                 log.info("connected to %s", device.address)
-                await Session(client, mpris, args.player).run()
+                await Session(client, mpris, reports, args.player).run()
         except Exception as err:   # a dropped link must not end the helper
             log.warning("link lost: %s", err)
         log.info("disconnected")

@@ -15,7 +15,9 @@
 //
 // The top corner shows the battery of the board, from the PMU's gauge. After
 // 30 s without a touch, a press or a new track the screen dims and shows the
-// idle screen: a waveform, the track and its progress.
+// idle screen: a picture, the track and its progress. The screen has a look
+// for SoundCloud, for YouTube and for Spotify, and takes the one of the
+// service that the track plays on (ui.h).
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <lvgl.h>
@@ -103,10 +105,10 @@ static void check_link(void) {
 
     NowPlaying np;
     if (link_take(&np)) {
-        if (strcmp(np.title, now.title) != 0 || np.state != now.state) {
+        if (strcmp(np.title, now.title) != 0 || np.state != now.state || np.source != now.source) {
             activity();
-            Serial.printf("Now: state %d, \"%s\" by \"%s\", %ld of %ld s\n", (int)np.state, np.title, np.artist,
-                          (long)np.position_s, (long)np.duration_s);
+            Serial.printf("Now: state %d, source %d, \"%s\" by \"%s\", %ld of %ld s\n", (int)np.state,
+                          (int)np.source, np.title, np.artist, (long)np.position_s, (long)np.duration_s);
         }
         now = np;
         now_at = millis();

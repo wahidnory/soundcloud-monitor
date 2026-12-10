@@ -3,7 +3,8 @@
 A media remote for the Waveshare ESP32-C6-Touch-AMOLED-2.16. It shows the track
 that plays on your computer and controls it: play and pause, next, previous
 and volume. It works with every player that your Linux desktop knows, for
-example SoundCloud in a browser tab.
+example SoundCloud in a browser tab. The screen takes the look of the service
+that plays: SoundCloud, YouTube or Spotify.
 
 The app goes in the second app slot of the board, next to
 [Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter). The board shows
@@ -46,6 +47,7 @@ that the board has one slot and cannot hold this app.
 | --- | --- | --- |
 | Board app | `src/` | Shows the track and sends your commands. |
 | Helper | `helper/media_remote.py` | Runs on the computer. Reads the track and does the commands. |
+| Browser extension | `extension/` | Runs in a Chromium browser. Tells the helper which site makes sound. |
 
 SoundCloud gives no interface to control playback from another device. Thus
 the helper uses MPRIS (the Linux desktop interface for media players), and
@@ -167,8 +169,58 @@ earlier run of the helper ended without a disconnect, the helper ends that
 connection first. The board does not advertise while it is connected, thus a
 search does not find it.
 
-If more than one player is active, the helper prefers a player that plays, then
-a SoundCloud tab, then the player that it showed last.
+If more than one player is active, the helper prefers a player that plays. If
+more than one player plays, the helper shows the player that started last.
+For example, if you start a YouTube video while the Spotify app plays, the
+board shows the video.
+
+## Looks
+
+The screen has a look for each of three services. The name of the service is
+above the title. When a track starts on another service, the screen changes
+to the look of that service.
+
+| Service | Look |
+| --- | --- |
+| SoundCloud | Orange. The text is in the center. The idle screen shows a waveform. |
+| YouTube | Red. The text starts at the left edge. The progress bar has a knob, and the elapsed time and the length are together at the left. The idle screen shows a tile with a play symbol. |
+| Spotify | Green, with a white progress bar. The text starts at the left edge. The idle screen shows an equalizer. |
+| Other players | The SoundCloud look, without a name above the title. |
+
+![The SoundCloud look, the YouTube look and the Spotify look](docs/looks.png)
+
+![The idle screen of each look](docs/looks-idle.png)
+
+The images come from the preview build of the screen.
+
+The helper finds the service in one of three ways:
+
+| Player | Method |
+| --- | --- |
+| The Spotify app | The name of the player. |
+| Firefox | The address of the page. Firefox gives the address to the desktop. |
+| Chrome, Brave, Edge and other Chromium browsers | The browser extension in `extension/`. These browsers give the title and the artist to the desktop, but not the address. |
+
+Without the extension, a track in a Chromium browser gets the look for other
+players.
+
+### Install the browser extension
+
+1. In the browser, open `chrome://extensions`. In Brave, open
+   `brave://extensions`.
+2. Set **Developer mode** to on.
+3. Click **Load unpacked**.
+4. Select the `extension` folder of this project.
+
+The extension needs no configuration. Each time a tab starts to make sound,
+the extension sends the host name of that tab to the helper, for example
+`www.youtube.com`. The host name goes to port 47616 of your own computer and
+does not leave the computer. The browser shows that the extension can read
+your browsing history, because the extension reads the addresses of the tabs.
+The extension does not run in private windows, unless you allow that in the
+browser.
+
+If you move the `extension` folder, load the extension again.
 
 ## Controls
 
@@ -193,12 +245,13 @@ The image comes from the preview build of the screen.
 
 | Part | Function |
 | --- | --- |
-| Waveform | A row of orange bars. The bars move while a track plays. When no track plays, the bars become dots. |
+| Picture | The picture of the look: a waveform, a tile with a play symbol, or an equalizer. The bars move while a track plays. When no track plays, the bars become small and the tile becomes gray. |
+| Name of the service | SoundCloud, YouTube or Spotify. Other players show no name. |
 | Title and artist | The track. |
 | Progress bar | The position in the track, with the elapsed time and the length. |
 
-The idle screen moves slowly up and down. Thus no pixel of the AMOLED display
-stays on for hours.
+The idle screen moves slowly up and down. The tile also moves from side to
+side. Thus no pixel of the AMOLED display stays on for hours.
 
 A touch, a button press or a new track brings back the controls. The touch
 that ends the idle screen does not send a command. A swipe left or right goes
@@ -238,8 +291,8 @@ release with the image.
 3. Make the tag and push it:
 
    ```bash
-   git tag v0.3.0
-   git push origin v0.3.0
+   git tag v0.4.0
+   git push origin v0.4.0
    ```
 
 ## Look at the screen without a board
@@ -289,6 +342,7 @@ for each command. `src/link.h` has the service UUIDs.
 | `p` | Position in seconds |
 | `d` | Duration in seconds (0 = unknown) |
 | `v` | System volume in percent (-1 = unknown) |
+| `src` | Service: `sc` SoundCloud, `yt` YouTube, `sp` Spotify. Empty or absent: another player. |
 
 | Byte | Command |
 | --- | --- |

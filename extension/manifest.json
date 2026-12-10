@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Media Remote: the site that plays",
+  "version": "0.3.0",
+  "description": "Tells the Media Remote helper on this computer which site makes sound, so the board can show the look of that site.",
+  "permissions": ["tabs", "alarms", "storage"],
+  "host_permissions": ["http://127.0.0.1:47616/*"],
+  "background": { "service_worker": "background.js" }
+}

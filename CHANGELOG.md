@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.0
+
+- The screen has a look for SoundCloud, for YouTube and for Spotify. Each
+  look has its own colors, text alignment, progress bar and idle picture. The
+  name of the service is above the title. The screen changes when a track
+  starts on another service.
+- The helper sends the service with each update, in the new key `src`. The
+  helper finds the service from the name of the player or from the address of
+  the page.
+- A browser extension in `extension/` tells the helper which site makes sound
+  in Chrome, Brave and other Chromium browsers. These browsers do not give the
+  address to the desktop.
+- If more than one player plays, the helper shows the player that started
+  last. The helper no longer prefers a SoundCloud tab.
+- To get the looks, flash the new board app and restart the helper. A new
+  helper also works with an old board app, and an old helper with a new board
+  app. The screen then keeps one look.
+
 ## v0.2.0
 
 - After 30 seconds without a touch, a button press or a new track, the board
